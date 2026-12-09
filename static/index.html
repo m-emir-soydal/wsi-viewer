@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WSI Viewer</title>
+<meta name="description" content="View and annotate whole-slide images (SVS, pyramidal TIFF) in the browser.">
+<link rel="stylesheet" href="/static/css/viewer.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand" title="Whole-slide image viewer">WSI Viewer</div>
+  <select id="slide-select" aria-label="Slide"></select>
+  <label class="btn primary" title="Open a slide from your computer. It is read by your browser and never uploaded.">
+    Open file…<input id="file-input" type="file" multiple hidden>
+  </label>
+  <span id="source-badge" class="badge" hidden></span>
+  <span id="status" class="status" role="status" aria-live="polite"></span>
+  <span class="spacer"></span>
+  <button id="help-btn" class="btn icon" type="button" title="Help and shortcuts (?)" aria-label="Help">?</button>
+  <button id="sidebar-btn" class="btn icon" type="button" title="Show or hide the side panel" aria-label="Toggle side panel">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+  </button>
+</header>
+
+<main>
+  <section id="stage" aria-label="Slide viewer">
+    <div id="osd"></div>
+
+    <div id="toolbar" class="toolbar" role="toolbar" aria-label="Tools">
+      <button type="button" data-tool="pan" aria-pressed="true" title="Pan and zoom (H)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>
+      </button>
+      <button type="button" data-tool="select" aria-pressed="false" title="Select and edit: drag shapes or their corners (V)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.5L10 19z"/></svg>
+      </button>
+      <hr>
+      <button type="button" data-tool="point" aria-pressed="false" title="Point: click to place (.)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5" class="fill"/><circle cx="12" cy="12" r="8"/></svg>
+      </button>
+      <button type="button" data-tool="rect" aria-pressed="false" title="Rectangle: drag (R)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+      </button>
+      <button type="button" data-tool="polygon" aria-pressed="false" title="Polygon: click points, double-click or Enter to finish (P)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 6-3 11H7L4 9z"/></svg>
+      </button>
+      <button type="button" data-tool="freehand" aria-pressed="false" title="Freehand: drag to outline a region (F)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15c2-6 6-9 9-7s-1 6 2 7 4-3 5-5M5 19c3 1 9 1 12-1"/></svg>
+      </button>
+      <hr>
+      <button type="button" data-tool="ruler" aria-pressed="false" title="Ruler: drag to measure a distance (L). Right-drag measures with any tool.">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg>
+      </button>
+    </div>
+
+    <div id="zoom-hud" class="hud">
+      <div class="zoom-row">
+        <button id="zoom-out" type="button" title="Zoom out (−)" aria-label="Zoom out">−</button>
+        <input id="zoom-slider" type="range" min="0" max="1000" value="0" aria-label="Zoom">
+        <button id="zoom-in" type="button" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <input id="zoom-value" type="text" inputmode="decimal" title="Current magnification. Type a value (e.g. 20) and press Enter." aria-label="Magnification">
+      </div>
+      <div id="zoom-presets" class="zoom-presets"></div>
+    </div>
+
+    <div id="scalebar" class="scalebar" hidden><span class="label"></span><div class="bar"></div></div>
+    <div id="cursor-pos" class="cursor-pos"></div>
+
+    <div id="empty" class="empty" hidden>
+      <h1>Open a whole-slide image</h1>
+      <p>Drop a file anywhere on this page or choose one from your computer.</p>
+      <button id="empty-open" type="button" class="btn primary">Choose a file…</button>
+      <p class="muted">Aperio SVS, pyramidal TIFF / OME-TIFF, JPEG and PNG open directly in your browser.<br>
+        Your file is read on your computer and is never uploaded.</p>
+    </div>
+  </section>
+
+  <aside id="sidebar">
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="annotations" aria-selected="true">Annotations</button>
+      <button type="button" role="tab" data-tab="info" aria-selected="false">Slide</button>
+      <button type="button" role="tab" data-tab="display" aria-selected="false">Display</button>
+    </nav>
+
+    <div id="tab-annotations" class="tab-panel" role="tabpanel">
+      <section>
+        <h2>Classes</h2>
+        <ul id="class-list" class="class-list"></ul>
+        <form id="class-form" class="inline-form">
+          <input id="class-name" type="text" maxlength="40" placeholder="New class name" aria-label="New class name">
+          <button type="submit" class="btn">Add</button>
+        </form>
+        <label class="slider-row">Fill <input id="fill-opacity" type="range" min="0" max="0.8" step="0.05"></label>
+      </section>
+
+      <section id="selected-card" class="card" hidden>
+        <h2>Selected: <span id="card-title"></span></h2>
+        <dl id="card-facts" class="facts"></dl>
+        <label class="field">Class <select id="card-class"></select></label>
+        <label class="field">Note <textarea id="card-note" rows="2" maxlength="1000" placeholder="Add a note"></textarea></label>
+        <div class="row">
+          <button id="card-zoom" type="button" class="btn">Zoom to</button>
+          <button id="card-delete" type="button" class="btn danger">Delete</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Annotations <span id="ann-count" class="muted"></span></h2>
+        <ul id="ann-list" class="ann-list"></ul>
+        <div class="row wrap">
+          <button id="ann-import" type="button" class="btn" title="Add annotations from a GeoJSON file (QuPath compatible)">Import GeoJSON</button>
+          <button id="ann-export" type="button" class="btn" title="Download annotations as GeoJSON (QuPath compatible)">Export GeoJSON</button>
+          <button id="ann-clear" type="button" class="btn danger" title="Delete all annotations on this slide">Clear all</button>
+        </div>
+        <input id="geojson-input" type="file" accept=".geojson,.json,application/geo+json,application/json" hidden>
+        <p class="hint">Annotations are saved automatically in this browser only. Export GeoJSON to keep a copy or share it.</p>
+      </section>
+
+      <section>
+        <h2>Measurements <button id="ruler-clear" type="button" class="link">Clear</button></h2>
+        <ol id="ruler-list" class="ruler-list"></ol>
+        <p id="ruler-empty" class="hint">Use the ruler tool (L), or right-drag on the image with any tool.</p>
+      </section>
+    </div>
+
+    <div id="tab-info" class="tab-panel" role="tabpanel" hidden>
+      <section>
+        <h2>Slide</h2>
+        <dl id="slide-info" class="facts"></dl>
+      </section>
+      <section id="assoc-section" hidden>
+        <h2>Label and overview images</h2>
+        <div id="assoc" class="assoc"></div>
+      </section>
+      <section>
+        <h2>Properties <span id="props-count" class="muted"></span></h2>
+        <input id="props-filter" type="search" placeholder="Filter properties" aria-label="Filter properties">
+        <dl id="props" class="props"></dl>
+      </section>
+    </div>
+
+    <div id="tab-display" class="tab-panel" role="tabpanel" hidden>
+      <section>
+        <h2>Image adjustments</h2>
+        <p class="hint">Changes the display only. The slide data and measurements are not changed.</p>
+        <label class="slider-row">Brightness <input id="adj-brightness" type="range" min="0.3" max="2" step="0.05" value="1"><output id="adj-brightness-out"></output></label>
+        <label class="slider-row">Contrast <input id="adj-contrast" type="range" min="0.3" max="2.5" step="0.05" value="1"><output id="adj-contrast-out"></output></label>
+        <label class="slider-row">Saturation <input id="adj-saturate" type="range" min="0" max="2.5" step="0.05" value="1"><output id="adj-saturate-out"></output></label>
+        <button id="adj-reset" type="button" class="btn">Reset</button>
+      </section>
+      <section>
+        <h2>Rendering</h2>
+        <label class="check"><input id="smoothing" type="checkbox"> Smooth pixels when zoomed past 1:1</label>
+        <p class="hint">Standard interpolation for display only, no detail is invented. Turn it off to see raw pixels.</p>
+        <label class="check"><input id="show-navigator" type="checkbox"> Show overview map</label>
+        <label class="field">Tile format (server examples)
+          <select id="tile-format">
+            <option value="jpeg">JPEG (fast)</option>
+            <option value="png">PNG (lossless re-encode)</option>
+          </select>
+        </label>
+      </section>
+      <section>
+        <h2>Export</h2>
+        <button id="snapshot" type="button" class="btn">Save current view as PNG</button>
+        <p class="hint">Includes visible annotations, measurements and the scale bar.</p>
+      </section>
+    </div>
+  </aside>
+</main>
+
+<div id="drop-overlay" class="drop-overlay" hidden>
+  <div>Drop to open<br><small>Slides are read on your computer and never uploaded. GeoJSON files are imported as annotations.</small></div>
+</div>
+
+<dialog id="help-dialog" aria-labelledby="help-title">
+  <h2 id="help-title">WSI Viewer</h2>
+  <p>View, measure and annotate whole-slide images. Example slides come from the server. Files you open are read directly by your browser and <strong>never leave your computer</strong>.</p>
+  <h3>Navigation</h3>
+  <ul>
+    <li>Drag to pan, scroll or double-click to zoom. <kbd>+</kbd> <kbd>−</kbd> zoom, <kbd>0</kbd> fits the slide, arrow keys pan.</li>
+    <li>Type a magnification (e.g. <kbd>20</kbd>) in the zoom box and press Enter.</li>
+  </ul>
+  <h3>Tools</h3>
+  <table class="keys">
+    <tr><td><kbd>H</kbd></td><td>Pan</td><td><kbd>V</kbd></td><td>Select / edit</td></tr>
+    <tr><td><kbd>.</kbd></td><td>Point</td><td><kbd>R</kbd></td><td>Rectangle</td></tr>
+    <tr><td><kbd>P</kbd></td><td>Polygon</td><td><kbd>F</kbd></td><td>Freehand</td></tr>
+    <tr><td><kbd>L</kbd></td><td>Ruler</td><td>Right-drag</td><td>Measure with any tool</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Cancel / deselect / pan</td><td><kbd>Del</kbd></td><td>Delete selected</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Finish polygon</td><td><kbd>⌫</kbd></td><td>Remove last polygon point</td></tr>
+    <tr><td><kbd>Ctrl/⌘ Z</kbd></td><td>Undo</td><td><kbd>Ctrl/⌘ ⇧ Z</kbd></td><td>Redo</td></tr>
+  </table>
+  <p>While drawing points or polygons you can still drag to pan; the middle mouse button always pans.</p>
+  <h3>Files</h3>
+  <ul>
+    <li><strong>In the browser:</strong> Aperio SVS (JPEG), pyramidal TIFF / OME-TIFF, JPEG, PNG. Leica SCN and Ventana BIF may work.</li>
+    <li><strong>Not in the browser:</strong> NDPI, MRXS, CZI, DICOM and JPEG 2000 SVS. To view these, run this viewer on your own computer and put the file in its <code>slides/</code> folder.</li>
+    <li>Annotations are stored in this browser per file (name and size). Reopen the same file to continue. Export GeoJSON (QuPath compatible, level-0 pixel coordinates) to keep or share them.</li>
+  </ul>
+  <div class="row end"><button id="help-close" type="button" class="btn primary">Close</button></div>
+</dialog>
+
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+flask>=3.0
+pillow>=10.0
+openslide-python>=1.4.0
+openslide-bin>=4.0
